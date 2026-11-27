@@ -11,3 +11,5 @@
 /.overlay/
 /internal/conptypair/amd64/
 /internal/conptypair/arm64/
+/magpie-linux
+/magpie-linux.gz
