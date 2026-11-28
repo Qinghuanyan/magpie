@@ -98,6 +98,20 @@ function windowCell(w, name) {
   return box;
 }
 
+// 本地补丁（2026-11-28）：每行的读数时间。AsOf（读数失败时用旧值）优先，
+// 否则 readAt（最近一次真实读数）；动态刷新由 app.js 的
+// .quota-ago[data-ago] 定时器负责。
+function readStamp(sub) {
+  const at = sub.asOf || sub.readAt;
+  if (!at) return null;
+  const s = el("span", "qt-read");
+  const w = el("span", "quota-ago", t("Updated {when}", { when: ago(at) }));
+  w.dataset.ago = at;
+  s.title = new Date(at).toLocaleString(intlLang());
+  s.append(w);
+  return s;
+}
+
 function quotaTable(subs) {
   const rows = subs.map((sub, order) => ({ sub, order, ws: sub.error ? [] : familyWindows(sub.windows) || [] }));
   // the columns most rows have, by their span; each headed by the name
@@ -193,6 +207,16 @@ function quotaTable(subs) {
       b.setAttribute("aria-expanded", String(open));
       b.append(el("span", "chev", svg(CHEV_R, 10, 1.6)), icon(g.rows[0].sub.icon), el("b", "", quotaName(g.rows[0].sub)));
       s.append(b);
+      // 本地补丁（2026-11-28）：一组的最近读数时间，同其账号行
+      const latest = g.rows.map((r) => r.sub.asOf || r.sub.readAt).filter(Boolean).sort().pop();
+      if (latest) {
+        const when = el("span", "qt-read");
+        const w = el("span", "quota-ago", t("Updated {when}", { when: ago(latest) }));
+        w.dataset.ago = latest;
+        when.title = new Date(latest).toLocaleString(intlLang());
+        when.append(w);
+        s.append(when);
+      }
       tr.append(s);
       const n = t("{n} accounts", { n: g.rows.length });
       if (acct) tr.append(el("td", "qt-acct qt-count", n));
@@ -232,6 +256,8 @@ function quotaTable(subs) {
         s.append(who);
       }
       if (sub.plan || sub.until) s.append(planSpan(sub));
+      const read = readStamp(sub);
+      if (read) s.append(read);
       tr.append(s);
       if (acct) {
         const a = el("td", "qt-acct");

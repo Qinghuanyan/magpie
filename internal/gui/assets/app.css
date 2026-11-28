@@ -1123,6 +1123,7 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .qt-fig { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .qt-name { font-weight: 400; color: var(--muted); }
 .qt-reset { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qt-read { display: block; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-top: 2px; }
 .qt .qt-msg { color: var(--muted); }
 /* a provider's accounts under its row, folded until it is clicked (#6740) */
 .qt-group { cursor: pointer; }
