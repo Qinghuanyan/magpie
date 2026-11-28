@@ -25,6 +25,10 @@ Deployed at `/opt/magpie/plugins/raccoon/index.mjs` (backups
    (`Raccoon-…`, `at > 0`, `value.windows` an array); 33 lower-case `at: 0`
    leftovers from an earlier build are dropped instead of being carried
    forever.
+5. **Cross-day scope** — the TTL cache hit and the quiet-hour estimate are
+   scoped to the Beijing day: a cache written before midnight is not served,
+   and an old window is not merged by `max()`. Before this the card kept
+   yesterday's 82% past 00:00.
 
 ## Patch scripts
 
@@ -32,6 +36,7 @@ Deployed at `/opt/magpie/plugins/raccoon/index.mjs` (backups
 |---|---|
 | `patch_raccoon_quiet_estimate.py` | adds 1, 2 and 3 to `index.mjs` |
 | `patch_raccoon_loadusage.py` | narrows `__loadUsage` (patch 4) |
+| `patch_raccoon_dayswitch.py` | scopes the cache and quiet estimate to the day (patch 5) |
 | `patch_keepalive_lapsed_selfheal.py` | adds `clear_lapsed()` to `raccoon_keepalive.py` |
 | `patch_keepalive_lapsed_verify.py` | makes `clear_lapsed` verify the token with the vendor first |
 | `patch_keepalive_probe.py` | adds `--probe` / `--estimate` modes to `raccoon_keepalive.py` |
