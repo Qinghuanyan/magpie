@@ -70,6 +70,12 @@ const (
 	// too small are left out as under every routing (roomy). A group's
 	// only: a provider's keys and accounts serve one window.
 	SmallFirst = "fit"
+	// DailyFirst spends what a subscription's day still holds before what
+	// only its credits hold: of the accounts with room in their daily
+	// window (a plugin's "Daily pool"), the one with the most of its day
+	// left first, then the rest as Smart orders them (routes.DailyFirst).
+	// A provider's or a group's.
+	DailyFirst = "daily-first"
 )
 
 // FreePlan says whether an account's plan, as its vendor or plugin names
@@ -98,7 +104,7 @@ func PluginRouting(routing string) bool { return pluginRouting.MatchString(routi
 // by besides Smart (""): a built-in one, Manual, or a plugin's.
 func GroupRouting(routing string) bool {
 	switch routing {
-	case Ordered, Rotate, LeastUsed, Pace, Weighted, FreeFirst, Fastest, Cheapest, Drain, PaceDrain, FreeExpiring, SmallFirst, Manual:
+	case Ordered, Rotate, LeastUsed, Pace, Weighted, FreeFirst, Fastest, Cheapest, Drain, PaceDrain, FreeExpiring, SmallFirst, DailyFirst, Manual:
 		return true
 	}
 	return PluginRouting(routing)

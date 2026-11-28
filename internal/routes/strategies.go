@@ -650,6 +650,54 @@ var FreeExpiring = Strategy{ByFree: true, ByPlan: true, Order: func(pool string,
 	return append(append(free, paid...), spent...)
 }}
 
+// DailyFirst spends what a day still holds before what only its credits
+// hold: the seats whose daily window still has room go first, the one with
+// the most of its day left first, then the rest by Smart's order, so the
+// credits are spent last. A seat whose last reading had no daily window
+// reads as having none left (plugins/raccoon reports one as "Daily pool").
+var DailyFirst = Strategy{ByDaily: true, Order: func(pool string, seats []Seat) []int {
+	var room, rest []int
+	for i, s := range seats {
+		if s.DailyKnown && s.Daily > 0 && !s.Spent {
+			room = append(room, i)
+			continue
+		}
+		rest = append(rest, i)
+	}
+	sort.SliceStable(room, func(i, j int) bool { return seats[room[i]].Daily > seats[room[j]].Daily })
+	// Of those whose day holds the same, one after another: every day full,
+	// they would otherwise all we weighted alike and the order static, so
+	// each new conversation went to the same account and the rest of the
+	// pool sat idle.
+	if len(room) > 1 {
+		top, k := seats[room[0]].Daily, 1
+		for k < len(room) && seats[room[k]].Daily == top {
+			k++
+		}
+		if k > 1 {
+			turns.Lock()
+			n := turns.m["daily:"+pool] % k
+			turns.m["daily:"+pool]++
+			turns.Unlock()
+			head := append(append([]int{}, room[n:k]...), room[:n]...)
+			room = append(head, room[k:]...)
+		}
+	}
+	if len(rest) > 1 {
+		sub := make([]Seat, len(rest))
+		for k, i := range rest {
+			sub[k] = seats[i]
+		}
+		by := Smart.Order(pool, sub)
+		ordered := make([]int, len(rest))
+		for k, i := range by {
+			ordered[k] = rest[i]
+		}
+		rest = ordered
+	}
+	return append(room, rest...)
+}}
+
 // Expires is when the soonest of what a seat has left is lost: the first
 // of its windows' renewals (Soon) and its credits' lapse (Lapse), zero
 // when it tells neither.
@@ -757,4 +805,5 @@ var Builtin = map[string]Strategy{
 	provider.PaceDrain:    PaceDrain,
 	provider.FreeExpiring: FreeExpiring,
 	provider.SmallFirst:   SmallFirst,
+	provider.DailyFirst:   DailyFirst,
 }

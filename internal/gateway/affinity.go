@@ -707,6 +707,33 @@ func stickKey(scope string, in http.Header, body []byte) string {
 	return key
 }
 
+// daySpentOthersHold: the pool routes by DailyFirst, the candidate that
+// answered has nothing left of its day, and another of the pool still has
+// some — so the conversation moves there rather than spend the first one's
+// credits. A reading with no daily window counts as spent, as DailyFirst
+// counts it.
+func daySpentOthersHold(cs []candidate, at int) bool {
+	if at < 0 || at >= len(cs) || cs[at].p.Routing != provider.DailyFirst {
+		return false
+	}
+	c := cs[at]
+	if c.p.Account == nil {
+		return false
+	}
+	if left, known := dailyLeft(allowances(c.p.Account.UsageAgent())[c.p.Account.User], c.model); known && left > 0 {
+		return false
+	}
+	for i, o := range cs {
+		if i == at || o.p.Account == nil {
+			continue
+		}
+		if left, known := dailyLeft(allowances(o.p.Account.UsageAgent())[o.p.Account.User], o.model); known && left > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // affine puts first whoever answered the conversation last, while its
 // affinity says to keep it there. Its turn is counted in written, the body
 // as the agent wrote it, which the turn's folder is read from too
@@ -852,6 +879,12 @@ func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http
 		// one key or account it has (#1016), or every one used up — it
 		// doesn't move
 		a.Why = "spent"
+	case !a.Within && daySpentOthersHold(cs, at):
+		// its day's allowance is gone and another account of the pool still
+		// has some (DailyFirst): the next turn goes there rather than spend
+		// this one's credits, as the user asked. Within a turn it stays, on
+		// the reasoning the vendor sealed for the tool loop.
+		a.Why = "spent-day"
 	case mode == provider.AffinitySession:
 		a.Why = "session"
 	case a.Within:

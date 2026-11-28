@@ -2803,6 +2803,11 @@ type left struct {
 	// empty when no balance was told: routes.Seat.LeftIn
 	bal            float64
 	balUnit, balIn string
+	// dailyLeft is the share of the seat's daily window (a plugin's
+	// "Daily pool") left, 0–100, and dailyKnown whether its allowance had
+	// such a window: routes.Seat.Daily, DailyFirst.
+	dailyLeft  float64
+	dailyKnown bool
 }
 
 // learns: c is a subscription whose allowance isn't known yet, of an agent
@@ -2874,6 +2879,35 @@ func goesRound(routing string) bool {
 	return r == provider.Rotate || r == provider.Weighted
 }
 
+// dailyLeft reads the share left of an allowance's daily window, 0–100, and
+// whether the reading had one at all: a plugin reports it as a window named
+// after the day it grants (plugins/raccoon's "Daily pool"), and DailyFirst
+// spends it before the credits that outlast it. A window that counts only
+// some models counts this one only when its word is in the model's id.
+func dailyLeft(a provider.Allowance, model string) (float64, bool) {
+	for _, l := range a {
+		if l.Name == "" || !strings.Contains(strings.ToLower(l.Name), "daily") {
+			continue
+		}
+		if l.Model != "" && !strings.Contains(strings.ToLower(model), strings.ToLower(l.Model)) {
+			continue
+		}
+		if l.Of > 0 {
+			left := l.Of - l.Amount
+			if left < 0 {
+				left = 0
+			}
+			return 100 * left / l.Of, true
+		}
+		left := 100 - l.Used
+		if left < 0 {
+			left = 0
+		}
+		return left, true
+	}
+	return 0, false
+}
+
 // weighRouted is weigh by the routing alone.
 func weighRouted(p provider.Provider, cs []candidate, model string, from provider.Protocol) ([]candidate, weighing) {
 	var wg weighing
@@ -2925,6 +2959,9 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 				l.bal, l.balUnit, l.balIn = b, bu, whose+"\x00"+bu
 			}
 			l.freePlan = free
+			if dl, has := dailyLeft(a, m); has {
+				l.dailyLeft, l.dailyKnown = dl, true
+			}
 			wg.lefts[c.allowanceKey()] = l
 		}
 	}
@@ -2948,7 +2985,8 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 		seats[i] = routes.Seat{Key: c.rest, Account: c.p.Account != nil, Known: known, Learns: learns(c, wg.lefts),
 			Used: l.used, WeekLow: l.weekLow, Soon: l.soon, Unreached: l.unreached, Lapse: l.lapse, Lapsing: l.lapsing, Pace: pace, Weight: keyWeight(c), Resting: resting(c), Tokens: routed.used[c.restKey()].now(now), Credits: l.credits, First: l.first,
 			Trial: l.credits && c.p.Account != nil && strings.HasPrefix(c.p.Account.UsageAgent(), "plugin:"),
-			Left:  l.bal, LeftIn: l.balIn, Spent: spentRest(c), Lead: c.p.UseFirst}
+			Left:  l.bal, LeftIn: l.balIn, Spent: spentRest(c), Lead: c.p.UseFirst,
+			Daily: l.dailyLeft, DailyKnown: l.dailyKnown}
 	}
 	routed.Unlock()
 	if st.ByUse {

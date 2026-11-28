@@ -1075,6 +1075,7 @@ const KEY_ROUTINGS = [
   ["rotate", "In turn"], ["usage", "Least used first"], ["pace", "Use before expiry"], ["weight", "By weight"],
   ["free", "Free first"], ["fast", "Speed first"], ["cheap", "Cheapest first"], ["expiring", "Free quota by expiry"],
   ["fit", "Small context first"],
+  ["daily-first", "Daily first"],
 ];
 function gatewayRoutingBadge(k) {
   const own = k.routing || "";

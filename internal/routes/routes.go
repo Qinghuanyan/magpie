@@ -123,6 +123,12 @@ type Seat struct {
 	// Window is its model's context window there, in tokens, 0 when not
 	// known. SmallFirst goes by it.
 	Window int
+	// Daily is the share of its daily window left, 0–100, and DailyKnown
+	// whether its last reading had one at all (a plugin's "Daily pool").
+	// DailyFirst spends what a day still holds before what only its
+	// credits hold.
+	Daily      float64
+	DailyKnown bool
 }
 
 // Strategy orders a pool.
@@ -156,6 +162,10 @@ type Strategy struct {
 	// ByWindow: it weighs by Window, so the gateway reads each seat's
 	// model's context window, and the routing trace then shows it.
 	ByWindow bool
+	// ByDaily: it weighs by Daily and DailyKnown, the share of the seat's
+	// daily window (a plugin's "Daily pool") left: the gateway reads it
+	// from the allowance it already holds. DailyFirst is the one.
+	ByDaily bool
 }
 
 var reg = struct {

@@ -2411,6 +2411,8 @@ const I18N = {
     "Free first: every one that costs nothing is spent or resting, so {model} on {who}, which spends the allowance, is next.": "免费优先：不花钱的都用了或在休息，接着用会花额度的 {who} 上的 {model}。",
     "Free first": "免费优先",
     "Speed first": "速度优先",
+    "Daily first": "优先日池",
+    "Requests go first to the keys or accounts whose daily allowance still has room, the one with the most of its day left first; once every day is spent, the rest follow as Quota first orders them, so the credits that outlast the day are spent last. A reading with no daily window counts as having none left.": "优先日池：先把请求发给当日额度还有剩余的账号或密钥，日池剩得最多的先上；等所有号的当日额度都用光，再按「额度优先」的顺序用其余的，所以能留到明天的积分最后才动。读不到日池的号按「当日额度已用完」算。",
     "Requests go to the one that has answered this model fastest lately, by its time to the first token and how fast it writes; those within a tenth of each other keep their listed order. One not measured lately gets one request in five, so it is measured again, and one that fails is passed over while it rests.": "请求先发给最近回答这个模型最快的那个，按首字时间和输出速度算；相差不到一成的保持列出的顺序。最近没测过的每五个请求分到一个，好重新测一次；失败的在休息期间会被跳过。",
     "Speed first: the member that answered fastest lately goes first, by its time to the first token and how fast it writes, each of its accounts or keys weighed on its own; those within a tenth keep their listed order, and one not measured lately gets one request in five, so it is measured again.": "速度优先：最近回答最快的成员先上，按首字时间和输出速度算，它的每个账号或密钥各算各的；相差不到一成的保持列出的顺序，最近没测过的每五个请求分到一个，好重新测一次。",
     "first token in {s}s, {n} tokens a second": "首字 {s} 秒，每秒 {n} 个 token",

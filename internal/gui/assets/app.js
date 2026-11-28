@@ -12563,6 +12563,9 @@ const ROUTINGS = [
   ["weight", "By weight", "Requests spread over the keys or accounts by the weight set beside each: one weighing 3 takes three requests for every one weighing 1 takes, evenly over a few requests. One that fails is passed over while it rests, and the others share its requests; a conversation stays with it as Stays says."],
   ["free", "Free first", "Requests go to what costs nothing first: the models their vendor serves at no cost to this subscription's allowance or credits, in their listed order, and only when those can't answer to one that spends them. Nothing that cost nothing is left unused."],
   ["fast", "Speed first", "Requests go to the one that has answered this model fastest lately, by its time to the first token and how fast it writes; those within a tenth of each other keep their listed order. One not measured lately gets one request in five, so it is measured again, and one that fails is passed over while it rests."],
+  // Local (2026-11-27): spends a day's own grant before the credits that
+  // outlast it (routes.DailyFirst, plugins/raccoon's "Daily pool")
+  ["daily-first", "Daily first", "Requests go first to the keys or accounts whose daily allowance still has room, the one with the most of its day left first; once every day is spent, the rest follow as Quota first orders them, so the credits that outlast the day are spent last. A reading with no daily window counts as having none left."],
 ];
 // drawRotFig shows In turn's figure (rotfig.js, imported when first
 // drawn) in box while on, as Stays has it; off, the box is hidden and empty
@@ -12570,7 +12573,7 @@ const drawRotFig = (b, on, a) => (b.hidden = !on) ? b.replaceChildren() : (drawR
 // the routings besides Smart are the built-in plugin rotation's
 // (plugins/rotation): off, their options leave the page (data-feature),
 // and Smart is left — one in use keeps it on
-const ROTATION = new Set(["order", "drain", "pace-drain", "rotate", "usage", "pace", "weight", "free", "fast", "cheap", "expiring", "fit"]);
+const ROTATION = new Set(["order", "drain", "pace-drain", "rotate", "usage", "pace", "weight", "free", "fast", "cheap", "expiring", "fit", "daily-first"]);
 // jsRoutings: the routings JS gateway plugins serve now ("<plugin>/<name>",
 // plugins/middleware's: the state's jsRoutings, which the Routing and
 // Plugins pages' own reads bring up to date too), and saved, a routing
