@@ -56,18 +56,16 @@ var probes = struct {
 	m map[string]probe // pool → its probes
 }{m: map[string]probe{}}
 
-// Fastest orders a pool by speed lately, as above.
-var Fastest = Strategy{BySpeed: true, Order: func(pool string, seats []Seat) []int {
-	var fast, unmeasured, resting, spent []int
-	for i, s := range seats {
-		switch {
-		case s.Resting:
-			resting = append(resting, i)
-		case seatTier(s) == 2:
-			spent = append(spent, i)
-		case s.TTFT > 0:
+// fastOrder orders idx, the seats that are neither resting nor spent, by
+// speed lately: the measured, fastest estimate first, those within a tenth
+// of their band's fastest in their listed order; the unmeasured behind
+// them, one given a turn every ProbeEvery requests.
+func fastOrder(pool string, seats []Seat, idx []int) []int {
+	var fast, unmeasured []int
+	for _, i := range idx {
+		if seats[i].TTFT > 0 {
 			fast = append(fast, i)
-		default:
+		} else {
 			unmeasured = append(unmeasured, i)
 		}
 	}
@@ -121,7 +119,45 @@ var Fastest = Strategy{BySpeed: true, Order: func(pool string, seats []Seat) []i
 		probes.m[pool] = p
 		probes.Unlock()
 	}
-	return append(append(awake, resting...), spent...)
+	return awake
+}
+
+// Fastest orders a pool by speed lately, as above.
+var Fastest = Strategy{BySpeed: true, Order: func(pool string, seats []Seat) []int {
+	var awake, resting, spent []int
+	for i, s := range seats {
+		switch {
+		case s.Resting:
+			resting = append(resting, i)
+		case seatTier(s) == 2:
+			spent = append(spent, i)
+		default:
+			awake = append(awake, i)
+		}
+	}
+	return append(append(fastOrder(pool, seats, awake), resting...), spent...)
+}}
+
+// DailyFastest spends a day's room first, as DailyFirst does, and within
+// the accounts whose day still has room it goes to the fastest lately; only
+// once every day is spent do the credits follow, again fastest first. A
+// rotation by hand asked for it: the daily pool is what lapses, and the
+// credits that outlast the day are the ones to hold back.
+var DailyFastest = Strategy{ByDaily: true, BySpeed: true, Order: func(pool string, seats []Seat) []int {
+	var room, rest, resting, spent []int
+	for i, s := range seats {
+		switch {
+		case s.Resting:
+			resting = append(resting, i)
+		case seatTier(s) == 2:
+			spent = append(spent, i)
+		case s.DailyKnown && s.Daily > 0 && !s.Spent:
+			room = append(room, i)
+		default:
+			rest = append(rest, i)
+		}
+	}
+	return append(append(append(fastOrder(pool, seats, room), fastOrder(pool, seats, rest)...), resting...), spent...)
 }}
 
 // Estimate is the ms to a reply of RefTokens at ttft and tps; a tps of 0

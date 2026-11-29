@@ -806,4 +806,5 @@ var Builtin = map[string]Strategy{
 	provider.FreeExpiring: FreeExpiring,
 	provider.SmallFirst:   SmallFirst,
 	provider.DailyFirst:   DailyFirst,
+	provider.DailyFastest: DailyFastest,
 }

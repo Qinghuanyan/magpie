@@ -12566,6 +12566,9 @@ const ROUTINGS = [
   // Local (2026-11-27): spends a day's own grant before the credits that
   // outlast it (routes.DailyFirst, plugins/raccoon's "Daily pool")
   ["daily-first", "Daily first", "Requests go first to the keys or accounts whose daily allowance still has room, the one with the most of its day left first; once every day is spent, the rest follow as Quota first orders them, so the credits that outlast the day are spent last. A reading with no daily window counts as having none left."],
+  // Local (2026-11-30): the day's room first, and within it the fastest
+  // lately; the credits only once every day is spent (routes.DailyFastest)
+  ["daily-fast", "Daily first + speed", "Requests go first to the keys or accounts whose daily allowance still has room, and of those the one that has answered this model fastest lately; once every day is spent, the rest follow by speed, so the credits that outlast the day are spent last. A reading with no daily window counts as having none left."],
 ];
 // drawRotFig shows In turn's figure (rotfig.js, imported when first
 // drawn) in box while on, as Stays has it; off, the box is hidden and empty
@@ -12573,7 +12576,7 @@ const drawRotFig = (b, on, a) => (b.hidden = !on) ? b.replaceChildren() : (drawR
 // the routings besides Smart are the built-in plugin rotation's
 // (plugins/rotation): off, their options leave the page (data-feature),
 // and Smart is left — one in use keeps it on
-const ROTATION = new Set(["order", "drain", "pace-drain", "rotate", "usage", "pace", "weight", "free", "fast", "cheap", "expiring", "fit", "daily-first"]);
+const ROTATION = new Set(["order", "drain", "pace-drain", "rotate", "usage", "pace", "weight", "free", "fast", "cheap", "expiring", "fit", "daily-first", "daily-fast"]);
 // jsRoutings: the routings JS gateway plugins serve now ("<plugin>/<name>",
 // plugins/middleware's: the state's jsRoutings, which the Routing and
 // Plugins pages' own reads bring up to date too), and saved, a routing

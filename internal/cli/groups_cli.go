@@ -189,6 +189,7 @@ var routingNames = []struct {
 	{provider.FreeExpiring, "expiring", []string{"free-expiring", "free-expiry", "free-soonest", "soonest-free"}},
 	{provider.SmallFirst, "fit", []string{"small-first", "smallest-first", "small-context-first", "context"}},
 	{provider.DailyFirst, "daily-first", []string{"daily-pool-first", "pool-first", "daily"}},
+	{provider.DailyFastest, "daily-fast", []string{"daily-fastest", "daily-speed", "daily-then-fast"}},
 	{provider.Manual, "manual", []string{"pick", "picked", "pinned"}},
 }
 
