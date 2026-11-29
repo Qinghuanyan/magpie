@@ -76,11 +76,6 @@ const (
 	// left first, then the rest as Smart orders them (routes.DailyFirst).
 	// A provider's or a group's.
 	DailyFirst = "daily-first"
-	// DailyFastest spends a subscription's day first, as DailyFirst does,
-	// and within the accounts whose day still has room goes to the fastest
-	// lately; only once every day is spent do the credits follow, again
-	// fastest first (routes.DailyFastest).
-	DailyFastest = "daily-fast"
 )
 
 // FreePlan says whether an account's plan, as its vendor or plugin names
@@ -109,7 +104,7 @@ func PluginRouting(routing string) bool { return pluginRouting.MatchString(routi
 // by besides Smart (""): a built-in one, Manual, or a plugin's.
 func GroupRouting(routing string) bool {
 	switch routing {
-	case Ordered, Rotate, LeastUsed, Pace, Weighted, FreeFirst, Fastest, Cheapest, Drain, PaceDrain, FreeExpiring, SmallFirst, DailyFirst, DailyFastest, Manual:
+	case Ordered, Rotate, LeastUsed, Pace, Weighted, FreeFirst, Fastest, Cheapest, Drain, PaceDrain, FreeExpiring, SmallFirst, DailyFirst, Manual:
 		return true
 	}
 	return PluginRouting(routing)

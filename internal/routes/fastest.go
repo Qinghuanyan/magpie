@@ -138,27 +138,8 @@ var Fastest = Strategy{BySpeed: true, Order: func(pool string, seats []Seat) []i
 	return append(append(fastOrder(pool, seats, awake), resting...), spent...)
 }}
 
-// DailyFastest spends a day's room first, as DailyFirst does, and within
-// the accounts whose day still has room it goes to the fastest lately; only
-// once every day is spent do the credits follow, again fastest first. A
-// rotation by hand asked for it: the daily pool is what lapses, and the
-// credits that outlast the day are the ones to hold back.
-var DailyFastest = Strategy{ByDaily: true, BySpeed: true, Order: func(pool string, seats []Seat) []int {
-	var room, rest, resting, spent []int
-	for i, s := range seats {
-		switch {
-		case s.Resting:
-			resting = append(resting, i)
-		case seatTier(s) == 2:
-			spent = append(spent, i)
-		case s.DailyKnown && s.Daily > 0 && !s.Spent:
-			room = append(room, i)
-		default:
-			rest = append(rest, i)
-		}
-	}
-	return append(append(append(fastOrder(pool, seats, room), fastOrder(pool, seats, rest)...), resting...), spent...)
-}}
+// DailyFirst's speed within the day is fastOrder of its room and rest
+// (strategies.go): the day's room first, the fastest lately of it.
 
 // Estimate is the ms to a reply of RefTokens at ttft and tps; a tps of 0
 // counts as mid, and with mid 0 too the first token alone counts.

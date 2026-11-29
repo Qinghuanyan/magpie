@@ -86,7 +86,42 @@ const (
 	stickKeep = 30 * 24 * time.Hour
 	// sticksKept is how many conversations, the latest, are kept on disk.
 	sticksKept = 4096
+	// speedMargin is how much faster lately another seat must be before a
+	// conversation moves off the one that answered: 15% more tokens a
+	// second (a local rule: 100 → 115).
+	speedMargin = 1.15
 )
+
+// fasterSeat is the seat of cs clearly faster lately than cs[at]: more than
+// speedMargin over its pace, or -1. A seat not measured lately or resting
+// is not a candidate, and neither is the answerer itself; one not measured
+// (its pace 0) keeps its conversation where it is.
+func fasterSeat(cs []candidate, at int) int {
+	if at < 0 || at >= len(cs) {
+		return -1
+	}
+	now := time.Now()
+	_, cur := speedOf(cs[at], now)
+	if cur <= 0 {
+		return -1
+	}
+	best, bestTPS := -1, 0.0
+	for i, c := range cs {
+		if i == at {
+			continue
+		}
+		if _, ok := restingOf(c); ok {
+			continue
+		}
+		if _, tps := speedOf(c, now); tps > bestTPS {
+			best, bestTPS = i, tps
+		}
+	}
+	if best >= 0 && bestTPS > cur*speedMargin {
+		return best
+	}
+	return -1
+}
 
 // coldAfter is how long p's vendor keeps a prompt cached without it being
 // read: cacheCold, chatGPTCold for a ChatGPT account, or deepseekCold on
@@ -885,6 +920,17 @@ func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http
 		// this one's credits, as the user asked. Within a turn it stays, on
 		// the reasoning the vendor sealed for the tool loop.
 		a.Why = "spent-day"
+	case mode == provider.AffinitySession && !a.Within && fasterSeat(cs, at) >= 0:
+		// Local patch (2026-11-30): a conversation's stickiness gives way
+		// to a seat clearly faster lately (speedMargin over the one that
+		// answered): on 100 tokens a second it moves when another writes
+		// 115 or more, and stays put when none does. Within a turn it
+		// stays, as the sealed reasoning is that account's.
+		k := fasterSeat(cs, at)
+		cs[k], cs[at] = cs[at], cs[k]
+		pl.order[k], pl.order[at] = pl.order[at], pl.order[k]
+		a.Last = cs[at].rest
+		a.Why = "session"
 	case mode == provider.AffinitySession:
 		a.Why = "session"
 	case a.Within:
