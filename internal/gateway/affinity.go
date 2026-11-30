@@ -86,38 +86,49 @@ const (
 	stickKeep = 30 * 24 * time.Hour
 	// sticksKept is how many conversations, the latest, are kept on disk.
 	sticksKept = 4096
-	// speedMargin is how much faster lately another seat must be before a
-	// conversation moves off the one that answered: 15% more tokens a
-	// second (a local rule: 100 → 115).
-	speedMargin = 1.15
+	// speedGap is how much faster lately another seat of the daily pool must
+	// be before a conversation moves off the one that answered: 10 tokens a
+	// second more (a local rule).
+	speedGap = 10.0
 )
 
-// fasterSeat is the seat of cs clearly faster lately than cs[at]: more than
-// speedMargin over its pace, or -1. A seat not measured lately or resting
-// is not a candidate, and neither is the answerer itself; one not measured
-// (its pace 0) keeps its conversation where it is.
+// fasterSeat is the seat of the daily pool clearly faster lately than
+// cs[at]: at least speedGap more tokens a second, or -1. Only accounts whose
+// day still has room are compared, as the credits are kept for when no day
+// has; a seat not measured lately or resting is not a candidate, and one
+// not measured (its pace 0) keeps its conversation where it is.
 func fasterSeat(cs []candidate, at int) int {
 	if at < 0 || at >= len(cs) {
 		return -1
 	}
+	c0 := cs[at]
+	if c0.p.Routing != provider.DailyFirst || c0.p.Account == nil {
+		return -1
+	}
+	if left, known := dailyLeft(allowances(c0.p.Account.UsageAgent())[c0.p.Account.User], c0.model); !known || left <= 0 {
+		return -1
+	}
 	now := time.Now()
-	_, cur := speedOf(cs[at], now)
+	_, cur := speedOf(c0, now)
 	if cur <= 0 {
 		return -1
 	}
 	best, bestTPS := -1, 0.0
 	for i, c := range cs {
-		if i == at {
+		if i == at || c.p.Account == nil {
 			continue
 		}
 		if _, ok := restingOf(c); ok {
+			continue
+		}
+		if left, known := dailyLeft(allowances(c.p.Account.UsageAgent())[c.p.Account.User], c.model); !known || left <= 0 {
 			continue
 		}
 		if _, tps := speedOf(c, now); tps > bestTPS {
 			best, bestTPS = i, tps
 		}
 	}
-	if best >= 0 && bestTPS > cur*speedMargin {
+	if best >= 0 && bestTPS-cur > speedGap {
 		return best
 	}
 	return -1
