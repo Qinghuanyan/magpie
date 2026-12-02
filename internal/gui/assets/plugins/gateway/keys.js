@@ -1212,8 +1212,9 @@ function bindingUsed(k) {
 // several limits, the one holding it most and how many more there are.
 // gatewayExpiresPicker: when the key stops working (a local addition: the
 // gateway keys page can give any key an expiry), picked from a dropdown:
-// Never expires, in 1 hour, 24 hours, 7 days or 30 days. A saved expiry
-// shows as its own option with the time, so what is set is always visible.
+// Never expires, in 1 hour / 24 hours / 7 days / 30 days, or Custom… for
+// any duration or a date. A saved expiry shows as its own option with the
+// time, so what is set is always visible.
 function gatewayExpiresPicker(k) {
   const at = k.expires ? new Date(k.expires) : null;
   const expired = at && at.getTime() <= Date.now();
@@ -1221,7 +1222,7 @@ function gatewayExpiresPicker(k) {
   sel.setAttribute("aria-label", t("When this key stops working"));
   sel.title = sel.getAttribute("aria-label");
   const hoursOf = { "1h": 1, "24h": 24, "168h": 168, "720h": 720 };
-  const spans = [["", t("Never expires")], ["1h", t("In 1 hour")], ["24h", t("In 24 hours")], ["168h", t("In 7 days")], ["720h", t("In 30 days")]];
+  const spans = [["", t("Never expires")], ["1h", t("In 1 hour")], ["24h", t("In 24 hours")], ["168h", t("In 7 days")], ["720h", t("In 30 days")], ["custom", t("Custom…")]];
   // which span the saved expiry is, if any (within a minute)
   let cur = "";
   if (at) {
@@ -1235,18 +1236,57 @@ function gatewayExpiresPicker(k) {
     if (v === cur) o.selected = true;
     sel.append(o);
   }
-  if (at) {
+  if (at && !cur) {
     const o = el("option", "", at.toLocaleString());
-    o.value = "custom";
-    if (!cur) o.selected = true;
+    o.value = "saved";
+    o.selected = true;
     sel.append(o);
   }
   sel.onchange = async () => {
+    if (sel.value === "custom" || sel.value === "saved") { openExpiresInput(k, sel, at); return; }
     const h = hoursOf[sel.value];
     const iso = h ? new Date(Date.now() + h * 3600000).toISOString() : "0001-01-01T00:00:00Z";
     await gatewayKeyAction("expires-key", { key: k.id, expires: iso });
   };
   return sel;
+}
+
+// parseExpiry: "3h", "45m", "7d", "2w" as a duration from now, else a date
+// and time ("2026-12-31 23:59"); null when it is neither.
+function parseExpiry(v) {
+  const m = /^(\d+(?:\.\d+)?)\s*(m|min|h|hour|d|day|w|week)$/i.exec(v);
+  if (m) {
+    const h = { m: 1 / 60, min: 1 / 60, h: 1, hour: 1, d: 24, day: 24, w: 168, week: 168 }[m[2].toLowerCase()];
+    return new Date(Date.now() + m[1] * h * 3600000).toISOString();
+  }
+  const d = new Date(v.replace(" ", "T"));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+// openExpiresInput: Custom… opens an input in the dropdown's place: a
+// duration such as 3h or 45m, or a date and time; empty for never.
+function openExpiresInput(k, sel, at) {
+  const box = el("span", "expires-custom");
+  const i = input(at ? at.toISOString().slice(0, 16).replace("T", " ") : "", t("3h, 45m, 7d or 2026-12-31 23:59"));
+  i.className = "expires-in";
+  i.setAttribute("aria-label", t("3h, 45m, 7d or 2026-12-31 23:59"));
+  const ok = el("button", "text primary", t("Set"));
+  ok.type = "button";
+  const cancel = el("button", "text", t("Cancel"));
+  cancel.type = "button";
+  const done = async (save) => {
+    if (!save) { box.replaceWith(sel); return; }
+    const v = i.value.trim();
+    const iso = v ? parseExpiry(v) : "0001-01-01T00:00:00Z";
+    if (v && !iso) { status(t("That is not a duration or a date"), "err"); return; }
+    if (await gatewayKeyAction("expires-key", { key: k.id, expires: iso })) box.replaceWith(sel);
+  };
+  ok.onclick = () => done(true);
+  cancel.onclick = () => done(false);
+  i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") done(true); else if (e.key === "Escape") done(false); };
+  box.append(i, ok, cancel);
+  sel.replaceWith(box);
+  queueMicrotask(() => i.focus({ preventScroll: true }));
 }
 
 function gatewayLimitBadge(k) {
