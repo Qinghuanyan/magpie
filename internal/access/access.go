@@ -583,6 +583,11 @@ type Change struct {
 	// already send (love1sbug on X: keys handed out from another gateway),
 	// or "rotate-key" gives the key; "" for one magpie makes.
 	Secret string `json:"secret,omitempty"`
+	// Expires is what "expires-key" sets: when the key stops working (a
+	// local addition: a key the user made can be given an expiry on the
+	// gateway keys page). nil leaves it as it is; a zero time takes the
+	// expiry off.
+	Expires *time.Time `json:"expires,omitempty"`
 }
 
 // Now is when Update sets or resets a limit. A variable for the tests.
@@ -782,6 +787,17 @@ func Update(action string, in Change) (string, error) {
 				return "", errors.New("An issued key can't issue keys of its own: let a key of yours issue them")
 			}
 			keys[i].Issues = in.Issues
+		case "expires-key":
+			// Local addition: when the key stops working, set on the
+			// gateway keys page; nil leaves it, a zero time takes it off.
+			if in.Expires == nil {
+				break
+			}
+			if in.Expires.IsZero() {
+				keys[i].Expires = time.Time{}
+				break
+			}
+			keys[i].Expires = in.Expires.Round(0)
 		case "access-key":
 			// the sharing key is the one magpie gives its own agents (a
 			// WSL distro's under NAT, LANSecret): read-only, they could

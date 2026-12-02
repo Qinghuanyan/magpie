@@ -234,7 +234,7 @@ function renderGatewayKeys() {
     tick.onclick = () => gatewayKeyAction(k.off ? "on-key" : "off-key", { key: k.id });
     // the copy sits by the key it copies (the owner: stranded among the
     // badges it read as nobody's); Rotate and Remove wait in the row's menu
-    row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), ...(k.memory && gatewayKeyCanAdmin(k) ? [gatewayMemoryTag()] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...gatewayMCPBadge(k), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayLimitBadge(k), gatewayKeyMore(k));
+    row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), ...(k.memory && gatewayKeyCanAdmin(k) ? [gatewayMemoryTag()] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...gatewayMCPBadge(k), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayExpiresBadge(k), gatewayLimitBadge(k), gatewayKeyMore(k));
     const under = gatewayLimit?.id === k.id ? [gatewayLimitEditor(k)] : keyUsed(k).map((u) => gatewayLimitLine(k, u));
     if (under.length) row.classList.add("with-limit"), row.append(...under);
     list.append(row);
@@ -1210,6 +1210,31 @@ function bindingUsed(k) {
 // gatewayLimitBadge opens a key's limit editor: "Limit" on hover when it
 // has none, else what it has used, "1.2M / 2M · day", always shown; with
 // several limits, the one holding it most and how many more there are.
+// gatewayExpiresBadge: when the key stops working (a local addition: the
+// gateway keys page can give any key an expiry). "Never expires" until set;
+// clicking it asks for the local date and time, empty to take it off.
+function gatewayExpiresBadge(k) {
+  const at = k.expires ? new Date(k.expires) : null;
+  const expired = at && at.getTime() <= Date.now();
+  const b = el("button", "amodels expiring" + (at ? (expired ? " expired" : " set") : ""), at
+    ? t(expired ? "Expired {when}" : "Until {when}", { when: at.toLocaleString() })
+    : t("Never expires"));
+  b.type = "button";
+  b.title = t("Click to set when this key stops working; empty for never");
+  b.setAttribute("aria-label", b.title);
+  b.onclick = async (e) => {
+    e.preventDefault();
+    const cur = at ? at.toISOString().slice(0, 16).replace("T", " ") : "";
+    const v = window.prompt(t("Stops working at (YYYY-MM-DD HH:mm, local time; empty for never)"), cur);
+    if (v === null) return;
+    const s = v.trim();
+    const iso = s ? new Date(s.replace(" ", "T")).toISOString() : "0001-01-01T00:00:00Z";
+    if (s && Number.isNaN(new Date(iso).getTime())) { status(t("That is not a date and time"), "err"); return; }
+    await gatewayKeyAction("expires-key", { key: k.id, expires: iso });
+  };
+  return b;
+}
+
 function gatewayLimitBadge(k) {
   const u = bindingUsed(k), more = keyUsed(k).length - 1;
   const b = el("button", "amodels limit" + (u ? " set" : "") + (u?.spent ? " spent" : "") + (gatewayLimit?.id === k.id ? " open" : ""));

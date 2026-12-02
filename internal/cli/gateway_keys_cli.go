@@ -95,6 +95,10 @@ func gatewayKeysTo(out io.Writer, args []string) error {
 		access.MigrateLegacyLANKeyBestEffort()
 		return gatewayKeyIssuer(out, args[1:])
 	}
+	if action == "expires" {
+		access.MigrateLegacyLANKeyBestEffort()
+		return gatewayKeyExpires(out, args[1:])
+	}
 	if action == "oidc" {
 		access.MigrateLegacyLANKeyBestEffort()
 		return gatewayKeyOIDC(out, args[1:])
@@ -1228,6 +1232,33 @@ func gatewayKeyIssue(out io.Writer, args []string) error {
 // under itself (POST /v1/magpie/keys with it), each held to it:
 //
 //	magpie gateway-key issuer <id> [on | off]
+// gatewayKeyExpires sets when a key stops working (a local addition: the
+// gateway keys page sets the same): a duration from now such as 24h, or
+// off to take it away.
+func gatewayKeyExpires(out io.Writer, args []string) error {
+	if len(args) != 2 {
+		return fmt.Errorf("usage: magpie gateway-key expires <id> <duration|off>, such as 24h or off")
+	}
+	id, v := args[0], strings.TrimSpace(args[1])
+	var exp time.Time
+	if !strings.EqualFold(v, "off") {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("expires takes a duration such as 24h or 720h, or off")
+		}
+		exp = access.Now().Add(d)
+	}
+	if _, err := access.Update("expires-key", access.Change{Key: id, Expires: &exp}); err != nil {
+		return err
+	}
+	if exp.IsZero() {
+		_, err := fmt.Fprintf(out, "✓ %s never stops working\n", id)
+		return err
+	}
+	_, err := fmt.Fprintf(out, "✓ %s stops working at %s\n", id, exp.Local().Format(time.RFC3339))
+	return err
+}
+
 func gatewayKeyIssuer(out io.Writer, args []string) error {
 	usage := fmt.Errorf("usage: magpie gateway-key issuer <id> [on | off]")
 	if len(args) == 0 || len(args) > 2 {
