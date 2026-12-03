@@ -1336,7 +1336,10 @@ func sessionNamed(in http.Header) bool {
 // spreadsSessions says whether new conversations kept for the whole
 // session (Stays: Session or Strict) go to the key, account or member the
 // fewest others are on (leastHeld), under a routing that picks by what
-// each has left: Smart, Least used first, Use before expiry. Several sessions
+// each has left: Smart, Least used first, Use before expiry, Daily pool
+// first (local patch 2026-12-04: a daily-first pool spreads new sessions
+// too, so several sessions on one pool stop piling onto one account).
+// Several sessions
 // started side by side then each keep an account of their own until its
 // allowance runs out, as a user picking the mode with several accounts
 // expects (connor_yang on Discord: three sessions on two of three
@@ -1348,7 +1351,7 @@ func spreadsSessions(mode, routing string) bool {
 		return false
 	}
 	switch routingOf(routing) {
-	case "", provider.LeastUsed, provider.Pace:
+	case "", provider.LeastUsed, provider.Pace, provider.DailyFirst:
 		return true
 	}
 	return false

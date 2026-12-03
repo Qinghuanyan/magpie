@@ -104,6 +104,8 @@ func TestSpreadsSessionsOnlyWhenKeptAndRoutedByWhatIsLeft(t *testing.T) {
 		{provider.AffinityStrict, "", true},
 		{provider.AffinitySession, provider.LeastUsed, true},
 		{provider.AffinitySession, provider.Pace, true},
+		{provider.AffinitySession, provider.DailyFirst, true}, // local patch 2026-12-04
+		{provider.AffinityStrict, provider.DailyFirst, true},  // local patch 2026-12-04
 		{"", "", false},
 		{provider.AffinityTurn, "", false},
 		{provider.AffinityOff, "", false},
