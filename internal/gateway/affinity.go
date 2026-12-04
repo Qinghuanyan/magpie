@@ -86,6 +86,16 @@ const (
 	stickKeep = 30 * 24 * time.Hour
 	// sticksKept is how many conversations, the latest, are kept on disk.
 	sticksKept = 4096
+	// idleFor is how lately a conversation must have been answered on a seat
+	// to keep it: one idle longer has its seat free for a new conversation.
+	idleFor = 10 * time.Minute
+	// moveEvery is the least time between two spread moves of one
+	// conversation: a pool that keeps changing its mind moves it no sooner.
+	moveEvery = time.Hour
+	// bigContext is how many tokens a conversation may read from the vendor's
+	// cache and still be moved just to spread: past it the move would re-prefill
+	// more of it than the move saves (a local rule, 2026-12-04).
+	spreadBigContext = 300000
 )
 
 // fasterSeat is the seat of the daily pool clearly faster lately than cs[at]
@@ -97,7 +107,7 @@ const (
 // accounts whose day still has room are compared, as the credits are kept for
 // when no day has; a seat not measured lately or resting is not a candidate,
 // and one not measured keeps its conversation where it is.
-func fasterSeat(scope, key string, cs []candidate, at int) int {
+func fasterSeat(scope, key string, cs []candidate, at int, st stick) int {
 	if at < 0 || at >= len(cs) {
 		return -1
 	}
@@ -109,11 +119,18 @@ func fasterSeat(scope, key string, cs []candidate, at int) int {
 		return -1
 	}
 	now := time.Now()
+	// spreadOK: this conversation may move just to have an account of its own,
+	// when the one it is on already serves another conversation, it is not too
+	// large to re-prefill, and it has not moved within moveEvery.
+	spreadOK := st.cacheRead > 0 && st.cacheRead <= spreadBigContext &&
+		(st.movedAt.IsZero() || now.Sub(st.movedAt) >= moveEvery) &&
+		heldWithin(scope, key, c0.who(), idleFor) > 0
 	curTTFT, curTPS, measured := recentOf(c0, now)
 	if !measured || curTPS <= 0 || curTTFT <= 0 {
 		return -1
 	}
 	best, bestTPS := -1, 0.0
+	clear, clearTPS := -1, 0.0
 	for i, c := range cs {
 		if i == at || c.p.Account == nil {
 			continue
@@ -124,24 +141,33 @@ func fasterSeat(scope, key string, cs []candidate, at int) int {
 		if left, known := dailyLeft(allowances(c.p.Account.UsageAgent())[c.p.Account.User], c.model); !known || left <= 0 {
 			continue
 		}
-		if heldOn(scope, key, c.who()) > 0 {
+		if heldWithin(scope, key, c.who(), idleFor) > 0 {
 			continue // another conversation is on it
 		}
 		ttft, tps, ok := recentOf(c, now)
-		if !ok || !clearerSeat(curTTFT, curTPS, ttft, tps) {
+		if !ok {
 			continue
 		}
-		if best < 0 || tps > bestTPS {
+		if clear < 0 || tps > clearTPS {
+			clear, clearTPS = i, tps
+		}
+		if clearerSeat(curTTFT, curTPS, ttft, tps) && (best < 0 || tps > bestTPS) {
 			best, bestTPS = i, tps
 		}
 	}
-	return best
+	if best >= 0 {
+		return best
+	}
+	if spreadOK {
+		return clear
+	}
+	return -1
 }
 
-// heldOn counts the conversations still kept on who, other than key's: a seat
-// another conversation is on is left out of a move, so each account serves one
-// session where the pool has room for it.
-func heldOn(scope, key, who string) int {
+// heldWithin counts the conversations answered on who within the last within,
+// other than key's: a seat with one that recent is in use, and a new
+// conversation leaves it alone.
+func heldWithin(scope, key, who string, within time.Duration) int {
 	now := time.Now()
 	n := 0
 	sticks.Lock()
@@ -151,13 +177,119 @@ func heldOn(scope, key, who string) int {
 			if k == key || !strings.HasPrefix(k, scope+"|") {
 				continue
 			}
-			if now.Sub(st.at) > heldFor || st.who != who {
+			if now.Sub(st.at) > within || st.who != who {
 				continue
 			}
 			n++
 		}
 	}
 	return n
+}
+
+// heldOn counts the conversations still kept on who, other than key's: a seat
+// another conversation is on is left out of a move, so each account serves one
+// session where the pool has room for it.
+func heldOn(scope, key, who string) int {
+	return heldWithin(scope, key, who, heldFor)
+}
+
+// noteMoved records that conversation key moved: its next spread move is
+// moveEvery later.
+func noteMoved(key string) {
+	now := time.Now()
+	sticks.Lock()
+	defer sticks.Unlock()
+	st, ok := sticks.m[key]
+	if !ok {
+		return
+	}
+	st.movedAt = now
+	sticks.m[key] = st
+}
+
+// newSeatScore ranks a seat for a new conversation.
+type newSeatScore struct {
+	idle  bool    // no conversation answered on it within idleFor
+	trial bool    // given the turn though not measured lately
+	tps   float64 // its median pace lately, 0 when not measured
+	left  float64 // what its day still holds
+}
+
+// newSeatBetter says whether a is the seat a new conversation goes to before
+// b: idle before busy, a trial before not, faster before slower, more of its
+// day left before less.
+func newSeatBetter(a, b newSeatScore) bool {
+	if a.idle != b.idle {
+		return a.idle
+	}
+	if a.trial != b.trial {
+		return a.trial
+	}
+	if a.tps != b.tps {
+		return a.tps > b.tps
+	}
+	return a.left > b.left
+}
+
+// trials counts new conversations: one in speedTrialEvery takes a seat not
+// measured lately, so a seat never measured gets a turn to be measured.
+var trials struct {
+	sync.Mutex
+	n int
+}
+
+// trialDue counts a new conversation and says whether it is the one in
+// speedTrialEvery that measures a seat not measured lately.
+func trialDue() bool {
+	trials.Lock()
+	defer trials.Unlock()
+	trials.n++
+	return trials.n%speedTrialEvery == 0
+}
+
+// pickNew puts first the seat a new conversation goes to: one the routing keeps
+// for new ones (readyForNew), on no conversation, the faster lately, then the
+// one with more of its day left; every speedTrialEvery new conversation a seat
+// not measured lately is given the turn instead. Routing's own order settles
+// the rest, as daily-first's room does.
+func pickNew(scope, key string, cs []candidate, pl planned) ([]candidate, planned) {
+	if len(cs) < 2 || len(pl.order) < len(cs) {
+		return cs, pl
+	}
+	now := time.Now()
+	trial := trialDue()
+	best := -1
+	var bestScore newSeatScore
+	for i, c := range cs {
+		if !readyForNew(pl.order, i) {
+			continue
+		}
+		_, tps, measured := recentOf(c, now)
+		left := 0.0
+		if c.p.Account != nil {
+			if l, known := dailyLeft(allowances(c.p.Account.UsageAgent())[c.p.Account.User], c.model); known {
+				left = l
+			}
+		}
+		score := newSeatScore{
+			idle:  heldWithin(scope, key, c.who(), idleFor) == 0,
+			trial: trial && !measured,
+			tps:   tps,
+			left:  left,
+		}
+		if best < 0 || newSeatBetter(score, bestScore) {
+			best, bestScore = i, score
+		}
+	}
+	if best <= 0 {
+		return cs, pl
+	}
+	cs = append(append([]candidate{cs[best]}, cs[:best]...), cs[best+1:]...)
+	pl.order = append(append([]Weighed{pl.order[best]}, pl.order[:best]...), pl.order[best+1:]...)
+	for j := range pl.order {
+		pl.order[j].Turn = false
+	}
+	return cs, pl
 }
 
 // coldAfter is how long p's vendor keeps a prompt cached without it being
@@ -229,6 +361,7 @@ type stick struct {
 	at         time.Time
 	cacheRead  int
 	cacheWrite int
+	movedAt    time.Time // when the conversation last moved to spread, for moveEvery
 	hour       hourCache
 	// stoodIn: it answered while a member the group lists ahead of its
 	// own couldn't take the conversation (standsInFor), or answered it
@@ -957,15 +1090,16 @@ func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http
 		// this one's credits, as the user asked. Within a turn it stays, on
 		// the reasoning the vendor sealed for the tool loop.
 		a.Why = "spent-day"
-	case mode == provider.AffinitySession && !a.Within && fasterSeat(scope, key, cs, at) >= 0:
+	case mode == provider.AffinitySession && !a.Within && fasterSeat(scope, key, cs, at, st) >= 0:
 		// Local patch (2026-11-30): a conversation's stickiness gives way
 		// to a seat clearly faster lately (speedMargin over the one that
 		// answered): on 100 tokens a second it moves when another writes
 		// 115 or more, and stays put when none does. Within a turn it
 		// stays, as the sealed reasoning is that account's.
-		k := fasterSeat(scope, key, cs, at)
+		k := fasterSeat(scope, key, cs, at, st)
 		cs[k], cs[at] = cs[at], cs[k]
 		pl.order[k], pl.order[at] = pl.order[at], pl.order[k]
+		noteMoved(key)
 		a.Last = cs[at].rest
 		a.Why = "session"
 	case mode == provider.AffinitySession:
@@ -1019,7 +1153,7 @@ func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http
 			// conversation under its agent id)
 			cs, pl = withLead(key, cs, pl)
 		case spread:
-			cs, pl = leastHeld(scope, key, cs, pl, true)
+			cs, pl = pickNew(scope, key, cs, pl)
 		}
 	}
 	if !rotate {

@@ -38,6 +38,9 @@ const (
 	speedSamples = 16
 	speedGapTPS  = 12.0
 	speedGapTTFT = 10 * time.Second
+	// speedTrialEvery: one new conversation in this many takes a seat not
+	// measured lately, so a seat never measured gets a turn to be measured.
+	speedTrialEvery = 10
 )
 
 // speedMost bounds the records: past it, those not measured lately go.
