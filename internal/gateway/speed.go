@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"math"
+	"sort"
 	"sync"
 	"time"
 
@@ -25,13 +26,35 @@ const (
 	speedStale    = time.Hour
 )
 
+// speedSpan and speedSamples are how a seat's recent pace is read: the median
+// of its latest samples within ten minutes, so one burst or one stall doesn't
+// mark a seat fast or slow. speedGapTPS and speedGapTTFT are what makes
+// another seat "clearly faster": 12 tokens a second more, or its first token
+// ten seconds sooner (a local rule, 2026-12-04, at the operator's ask: 10-15
+// tokens a second apart isn't worth moving a conversation for, ten seconds of
+// waiting is).
+const (
+	speedSpan    = 10 * time.Minute
+	speedSamples = 16
+	speedGapTPS  = 12.0
+	speedGapTTFT = 10 * time.Second
+)
+
 // speedMost bounds the records: past it, those not measured lately go.
 const speedMost = 4096
 
 type speedRec struct {
-	ttft, ttftW float64   // the average ms to the first token, and its samples' weight
-	tps, tpsW   float64   // the average output tokens a second, and its samples' weight
-	at, tpsAt   time.Time // the last sample of each
+	ttft, ttftW float64       // the average ms to the first token, and its samples' weight
+	tps, tpsW   float64       // the average output tokens a second, and its samples' weight
+	at, tpsAt   time.Time     // the last sample of each
+	recent      []speedSample // the latest samples, for the median
+}
+
+// speedSample is one answer's timings, for the median a move is weighed by.
+type speedSample struct {
+	at   time.Time
+	ttft float64 // ms to the first token
+	tps  float64 // output tokens a second, 0 when the pace wasn't told
 }
 
 var speeds = struct {
@@ -70,6 +93,14 @@ func noteSpeed(c candidate, ttft int64, tokens int, w int64, now time.Time) {
 		r.tps, r.tpsW = fold(r.tps, r.tpsW, now.Sub(r.tpsAt), float64(tokens)*1000/float64(w))
 		r.tpsAt = now
 	}
+	sample := speedSample{at: now, ttft: float64(ttft)}
+	if tokens > 0 && w > 0 {
+		sample.tps = float64(tokens) * 1000 / float64(w)
+	}
+	r.recent = append(r.recent, sample)
+	if len(r.recent) > speedSamples {
+		r.recent = r.recent[len(r.recent)-speedSamples:]
+	}
 	if _, had := speeds.m[id]; !had && len(speeds.m) >= speedMost {
 		for k, o := range speeds.m {
 			if now.Sub(o.at) > speedStale {
@@ -106,6 +137,54 @@ func speedOf(c candidate, now time.Time) (ttft, tps float64) {
 		tps = r.tps
 	}
 	return r.ttft, tps
+}
+
+// recentOf is c's pace over its latest samples within speedSpan: the median
+// ms to the first token, the median output tokens a second (0 when no pace was
+// told), and whether any sample is that recent.
+func recentOf(c candidate, now time.Time) (ttft, tps float64, ok bool) {
+	speeds.Lock()
+	r, had := speeds.m[c.restID()]
+	speeds.Unlock()
+	if !had {
+		return 0, 0, false
+	}
+	var ttfts, tpss []float64
+	for _, s := range r.recent {
+		if now.Sub(s.at) > speedSpan {
+			continue
+		}
+		ttfts = append(ttfts, s.ttft)
+		if s.tps > 0 {
+			tpss = append(tpss, s.tps)
+		}
+	}
+	if len(ttfts) == 0 {
+		return 0, 0, false
+	}
+	return medianOf(ttfts), medianOf(tpss), true
+}
+
+// medianOf is xs' median; 0 for none.
+func medianOf(xs []float64) float64 {
+	if len(xs) == 0 {
+		return 0
+	}
+	sort.Float64s(xs)
+	if n := len(xs); n%2 == 0 {
+		return (xs[n/2-1] + xs[n/2]) / 2
+	}
+	return xs[len(xs)/2]
+}
+
+// clearerSeat says whether a seat writing tps tokens a second with its first
+// token at ttft ms is clearly faster than one at curTPS and curTTFT: speedGapTPS
+// a second more, or its first token speedGapTTFT sooner.
+func clearerSeat(curTTFT, curTPS, ttft, tps float64) bool {
+	if tps > 0 && curTPS > 0 && tps-curTPS > speedGapTPS {
+		return true
+	}
+	return ttft > 0 && curTTFT > 0 && curTTFT-ttft > float64(speedGapTTFT/time.Millisecond)
 }
 
 // forgetSpeeds drops every speed: a test starts anew.

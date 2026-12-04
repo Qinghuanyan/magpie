@@ -86,18 +86,18 @@ const (
 	stickKeep = 30 * 24 * time.Hour
 	// sticksKept is how many conversations, the latest, are kept on disk.
 	sticksKept = 4096
-	// speedGap is how much faster lately another seat of the daily pool must
-	// be before a conversation moves off the one that answered: 10 tokens a
-	// second more (a local rule).
-	speedGap = 10.0
 )
 
-// fasterSeat is the seat of the daily pool clearly faster lately than
-// cs[at]: at least speedGap more tokens a second, or -1. Only accounts whose
-// day still has room are compared, as the credits are kept for when no day
-// has; a seat not measured lately or resting is not a candidate, and one
-// not measured (its pace 0) keeps its conversation where it is.
-func fasterSeat(cs []candidate, at int) int {
+// fasterSeat is the seat of the daily pool clearly faster lately than cs[at]
+// and idle, or -1: one no other conversation of the pool is still kept on
+// (heldOn), so an account serves one session where it can. "Clearly faster"
+// is clearerSeat's: speedGapTPS a second more, or its first token
+// speedGapTTFT sooner, read off the median of the seat's latest samples
+// (recentOf), so one burst doesn't keep a conversation on a slow seat. Only
+// accounts whose day still has room are compared, as the credits are kept for
+// when no day has; a seat not measured lately or resting is not a candidate,
+// and one not measured keeps its conversation where it is.
+func fasterSeat(scope, key string, cs []candidate, at int) int {
 	if at < 0 || at >= len(cs) {
 		return -1
 	}
@@ -109,8 +109,8 @@ func fasterSeat(cs []candidate, at int) int {
 		return -1
 	}
 	now := time.Now()
-	_, cur := speedOf(c0, now)
-	if cur <= 0 {
+	curTTFT, curTPS, measured := recentOf(c0, now)
+	if !measured || curTPS <= 0 || curTTFT <= 0 {
 		return -1
 	}
 	best, bestTPS := -1, 0.0
@@ -124,14 +124,40 @@ func fasterSeat(cs []candidate, at int) int {
 		if left, known := dailyLeft(allowances(c.p.Account.UsageAgent())[c.p.Account.User], c.model); !known || left <= 0 {
 			continue
 		}
-		if _, tps := speedOf(c, now); tps > bestTPS {
+		if heldOn(scope, key, c.who()) > 0 {
+			continue // another conversation is on it
+		}
+		ttft, tps, ok := recentOf(c, now)
+		if !ok || !clearerSeat(curTTFT, curTPS, ttft, tps) {
+			continue
+		}
+		if best < 0 || tps > bestTPS {
 			best, bestTPS = i, tps
 		}
 	}
-	if best >= 0 && bestTPS-cur > speedGap {
-		return best
+	return best
+}
+
+// heldOn counts the conversations still kept on who, other than key's: a seat
+// another conversation is on is left out of a move, so each account serves one
+// session where the pool has room for it.
+func heldOn(scope, key, who string) int {
+	now := time.Now()
+	n := 0
+	sticks.Lock()
+	defer sticks.Unlock()
+	for _, m := range []map[string]stick{sticks.m, sticks.opening} {
+		for k, st := range m {
+			if k == key || !strings.HasPrefix(k, scope+"|") {
+				continue
+			}
+			if now.Sub(st.at) > heldFor || st.who != who {
+				continue
+			}
+			n++
+		}
 	}
-	return -1
+	return n
 }
 
 // coldAfter is how long p's vendor keeps a prompt cached without it being
@@ -931,13 +957,13 @@ func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http
 		// this one's credits, as the user asked. Within a turn it stays, on
 		// the reasoning the vendor sealed for the tool loop.
 		a.Why = "spent-day"
-	case mode == provider.AffinitySession && !a.Within && fasterSeat(cs, at) >= 0:
+	case mode == provider.AffinitySession && !a.Within && fasterSeat(scope, key, cs, at) >= 0:
 		// Local patch (2026-11-30): a conversation's stickiness gives way
 		// to a seat clearly faster lately (speedMargin over the one that
 		// answered): on 100 tokens a second it moves when another writes
 		// 115 or more, and stays put when none does. Within a turn it
 		// stays, as the sealed reasoning is that account's.
-		k := fasterSeat(cs, at)
+		k := fasterSeat(scope, key, cs, at)
 		cs[k], cs[at] = cs[at], cs[k]
 		pl.order[k], pl.order[at] = pl.order[at], pl.order[k]
 		a.Last = cs[at].rest
