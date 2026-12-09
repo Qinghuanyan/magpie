@@ -112,7 +112,10 @@ func fasterSeat(scope, key string, cs []candidate, at int, st stick) int {
 		return -1
 	}
 	c0 := cs[at]
-	if c0.p.Routing != provider.DailyFirst || c0.p.Account == nil {
+	// daily-first and fastest both: the first has the day's room and the
+	// conversation's share of it to weigh, the second the pace alone, and
+	// both want one account to a session where the pool has room.
+	if (c0.p.Routing != provider.DailyFirst && c0.p.Routing != provider.Fastest) || c0.p.Account == nil {
 		return -1
 	}
 	if left, known := dailyLeft(allowances(c0.p.Account.UsageAgent())[c0.p.Account.User], c0.model); !known || left <= 0 {
