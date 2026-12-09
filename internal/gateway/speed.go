@@ -41,6 +41,14 @@ const (
 	// speedTrialEvery: one new conversation in this many takes a seat not
 	// measured lately, so a seat never measured gets a turn to be measured.
 	speedTrialEvery = 10
+	// slowTPS and slowSamples: a seat whose median pace lately is under 150
+	// tokens a second, over at least 20 samples, is put behind the others for
+	// new conversations until it reads above again (demoted, not rested: it
+	// still answers its own conversations and still takes trials).
+	slowTPS     = 150.0
+	slowSamples = 20
+	// speedRecentMost bounds recentOf's ring, so a full window can be read.
+	speedRecentMost = 64
 )
 
 // speedMost bounds the records: past it, those not measured lately go.
@@ -101,8 +109,8 @@ func noteSpeed(c candidate, ttft int64, tokens int, w int64, now time.Time) {
 		sample.tps = float64(tokens) * 1000 / float64(w)
 	}
 	r.recent = append(r.recent, sample)
-	if len(r.recent) > speedSamples {
-		r.recent = r.recent[len(r.recent)-speedSamples:]
+	if len(r.recent) > speedRecentMost {
+		r.recent = r.recent[len(r.recent)-speedRecentMost:]
 	}
 	if _, had := speeds.m[id]; !had && len(speeds.m) >= speedMost {
 		for k, o := range speeds.m {
@@ -166,6 +174,32 @@ func recentOf(c candidate, now time.Time) (ttft, tps float64, ok bool) {
 		return 0, 0, false
 	}
 	return medianOf(ttfts), medianOf(tpss), true
+}
+
+// slowSeat says c reads under slowTPS lately, over at least slowSamples
+// replies since it was last matching, and how fast it reads now: a seat put
+// behind the others for new conversations until its pace comes back.
+func slowSeat(c candidate, now time.Time) (bool, float64) {
+	speeds.Lock()
+	r, had := speeds.m[c.restID()]
+	speeds.Unlock()
+	if !had {
+		return false, 0
+	}
+	var tpss []float64
+	for _, s := range r.recent {
+		if now.Sub(s.at) > speedSpan {
+			continue
+		}
+		if s.tps > 0 {
+			tpss = append(tpss, s.tps)
+		}
+	}
+	if len(tpss) < slowSamples {
+		return false, medianOf(tpss)
+	}
+	m := medianOf(tpss)
+	return m > 0 && m < slowTPS, m
 }
 
 // medianOf is xs' median; 0 for none.

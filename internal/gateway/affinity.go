@@ -253,6 +253,7 @@ func trialDue() bool {
 // not measured lately is given the turn instead. Routing's own order settles
 // the rest, as daily-first's room does.
 func pickNew(scope, key string, cs []candidate, pl planned) ([]candidate, planned) {
+	cs, pl = demoteSlow(cs, pl)
 	if len(cs) < 2 || len(pl.order) < len(cs) {
 		return cs, pl
 	}
@@ -263,6 +264,9 @@ func pickNew(scope, key string, cs []candidate, pl planned) ([]candidate, planne
 	for i, c := range cs {
 		if !readyForNew(pl.order, i) {
 			continue
+		}
+		if slow, _ := slowSeat(c, now); slow {
+			continue // put behind the others: see demoteSlow
 		}
 		_, tps, measured := recentOf(c, now)
 		left := 0.0
@@ -290,6 +294,47 @@ func pickNew(scope, key string, cs []candidate, pl planned) ([]candidate, planne
 		pl.order[j].Turn = false
 	}
 	return cs, pl
+}
+
+// demoteSlow moves the seats reading under slowTPS lately, over at least
+// slowSamples replies, behind every other seat that may take a new
+// conversation: not rested, not a fallback while the provider's own leads,
+// and within what routing keeps for new ones (readyForNew) — a seat the
+// routing puts behind for other reasons stays where it is. They keep their
+// order among themselves and still take a trial turn, and still answer the
+// conversations already on them; when their pace comes back they are read
+// as measured again and go back up.
+func demoteSlow(cs []candidate, pl planned) ([]candidate, planned) {
+	if len(cs) < 2 || len(pl.order) != len(cs) {
+		return cs, pl
+	}
+	now := time.Now()
+	var fast, slow []int
+	for i, c := range cs {
+		if !readyForNew(pl.order, i) {
+			fast = append(fast, i)
+			continue
+		}
+		if s, _ := slowSeat(c, now); s {
+			slow = append(slow, i)
+		} else {
+			fast = append(fast, i)
+		}
+	}
+	if len(slow) == 0 {
+		return cs, pl
+	}
+	order := make([]int, 0, len(cs))
+	order = append(order, fast...)
+	order = append(order, slow...)
+	ncs := make([]candidate, 0, len(cs))
+	npl := pl
+	npl.order = make([]Weighed, 0, len(pl.order))
+	for _, i := range order {
+		ncs = append(ncs, cs[i])
+		npl.order = append(npl.order, pl.order[i])
+	}
+	return ncs, npl
 }
 
 // coldAfter is how long p's vendor keeps a prompt cached without it being
