@@ -39,8 +39,10 @@ import (
 const RefTokens = 200
 
 // ProbeEvery: of a pool's requests with a seat measured and one not, one
-// in this many gives the turn to one not measured lately.
-const ProbeEvery = 5
+// in this many gives the turn to one not measured lately. Two, so a seat
+// let back into the pool after its day filled up is measured within a
+// couple of requests rather than five (a local rule, 2026-12-10).
+const ProbeEvery = 2
 
 // alike is the band within which seats count as alike: a tenth slower than
 // the band's fastest.
