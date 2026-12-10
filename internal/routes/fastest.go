@@ -123,13 +123,22 @@ func fastOrder(pool string, seats []Seat, idx []int) []int {
 }
 
 // Fastest orders a pool by speed lately, as above.
+//
+// Speed is the whole of it, so an account still going on its credits is
+// weighed by its speed like any other: its day's window used up (seatTier
+// 2) doesn't put it behind, as long as it has something to go on with —
+// a Codex account let spend them, a plugin's that says it goes on past a
+// window on credits it holds (Seat.Credits). Credits the gateway can't
+// count, or none, keep the account behind (a local rule, 2026-12-10: the
+// operator's daily pool filled while the credits beside it were 85% left,
+// which left ten accounts of a hundred to choose from).
 var Fastest = Strategy{BySpeed: true, Order: func(pool string, seats []Seat) []int {
 	var awake, resting, spent []int
 	for i, s := range seats {
 		switch {
 		case s.Resting:
 			resting = append(resting, i)
-		case seatTier(s) == 2:
+		case seatTier(s) == 2 && !onCredits(s):
 			spent = append(spent, i)
 		default:
 			awake = append(awake, i)
@@ -137,6 +146,12 @@ var Fastest = Strategy{BySpeed: true, Order: func(pool string, seats []Seat) []i
 	}
 	return append(append(fastOrder(pool, seats, awake), resting...), spent...)
 }}
+
+// onCredits says whether the seat goes on past a used-up window on credits
+// of its own (Seat.Credits): Fastest weighs it by speed as any other.
+func onCredits(s Seat) bool {
+	return s.Credits && !s.Spent
+}
 
 // DailyFirst's speed within the day is fastOrder of its room and rest
 // (strategies.go): the day's room first, the fastest lately of it.
