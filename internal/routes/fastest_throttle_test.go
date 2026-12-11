@@ -17,8 +17,10 @@ func TestFastestPutsThrottledSeatsBehind(t *testing.T) {
 	if len(order) != len(seats) {
 		t.Fatalf("order %v does not cover the seats", order)
 	}
-	if order[0] != 1 {
-		t.Fatalf("fastest seat not first: %v", order)
+	// the unmeasured seat takes its probe turn first (ProbeEvery), so the
+	// fastest of the measured goes right after it and the throttled last
+	if order[0] != 3 || order[1] != 1 {
+		t.Fatalf("fastest seat not first after the probe: %v", order)
 	}
 	if order[len(order)-1] != 0 {
 		t.Fatalf("throttled seat not last: %v", order)
