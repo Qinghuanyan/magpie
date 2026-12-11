@@ -42,8 +42,10 @@ func TestFastestOrdersBySpeedLately(t *testing.T) {
 			// (100), so 1000+2000 = 3000, behind a's 2500+200 and ahead
 			// of c's 3000+2000; at its first token alone it would lead
 			name: "a seat without a pace counts at the middle pace",
+			// d's pace sits above the throttle band (fastest.go), which Fastest
+			// puts behind the rest whatever its estimate
 			seats: []Seat{{Key: "a", TTFT: 2500, TPS: 1000}, {Key: "b", TTFT: 1000},
-				{Key: "c", TTFT: 3000, TPS: 100}, {Key: "d", TTFT: 3000, TPS: 50}},
+				{Key: "c", TTFT: 3000, TPS: 100}, {Key: "d", TTFT: 3000, TPS: 70}},
 			want: []int{0, 1, 2, 3},
 		},
 		{

@@ -38,6 +38,24 @@ import (
 // tool calls and short answers, where the first token is most of the wait.
 const RefTokens = 200
 
+// throttleTPS is the pace a vendor's throttled stream reads as: the
+// upstream let it through in fixed bursts, so the pace lands flat at about
+// this number whatever the reply (raccoon accounts read 47-50 a second
+// while answering 429s to a direct request, 2026-12-11). Fastest puts a
+// seat reading in this band behind the others, so a throttled account
+// doesn't keep the turn its measured pace would earn.
+const (
+	throttleLow  = 42.0
+	throttleHigh = 58.0
+)
+
+// throttled says the seat reads as a throttled stream: a measured pace
+// inside the band. Two seats under it still keep their order among
+// themselves, and a bulk-free pool with nothing else keeps them awake.
+func throttled(s Seat) bool {
+	return s.TPS >= throttleLow && s.TPS <= throttleHigh
+}
+
 // ProbeEvery: of a pool's requests with a seat measured and one not, one
 // in this many gives the turn to one not measured lately. Two, so a seat
 // let back into the pool after its day filled up is measured within a
@@ -141,6 +159,8 @@ var Fastest = Strategy{BySpeed: true, Order: func(pool string, seats []Seat) []i
 		case s.Resting:
 			resting = append(resting, i)
 		case seatTier(s) == 2 && !onCredits(s):
+			spent = append(spent, i)
+		case throttled(s):
 			spent = append(spent, i)
 		default:
 			awake = append(awake, i)
