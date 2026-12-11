@@ -262,13 +262,20 @@ func pickNew(scope, key string, cs []candidate, pl planned) ([]candidate, planne
 	}
 	now := time.Now()
 	trial := trialDue()
+	var paces []float64
+	for _, c := range cs {
+		if _, tps, ok := recentOf(c, now); ok && tps > 0 {
+			paces = append(paces, tps)
+		}
+	}
+	under := poolSlowPace(paces)
 	best := -1
 	var bestScore newSeatScore
 	for i, c := range cs {
 		if !readyForNew(pl.order, i) {
 			continue
 		}
-		if slow, _ := slowSeat(c, now); slow {
+		if slow, _ := slowSeat(c, now, under); slow {
 			continue // put behind the others: see demoteSlow
 		}
 		_, tps, measured := recentOf(c, now)
@@ -312,13 +319,22 @@ func demoteSlow(cs []candidate, pl planned) ([]candidate, planned) {
 		return cs, pl
 	}
 	now := time.Now()
+	// the pace to beat is the pool's own, so an hour when every seat reads
+	// slow doesn't put them all behind and leave none to go to
+	var paces []float64
+	for _, c := range cs {
+		if _, tps, ok := recentOf(c, now); ok && tps > 0 {
+			paces = append(paces, tps)
+		}
+	}
+	under := poolSlowPace(paces)
 	var fast, slow []int
 	for i, c := range cs {
 		if !readyForNew(pl.order, i) {
 			fast = append(fast, i)
 			continue
 		}
-		if s, _ := slowSeat(c, now); s {
+		if s, _ := slowSeat(c, now, under); s {
 			slow = append(slow, i)
 		} else {
 			fast = append(fast, i)

@@ -41,11 +41,15 @@ const (
 	// speedTrialEvery: one new conversation in this many takes a seat not
 	// measured lately, so a seat never measured gets a turn to be measured.
 	speedTrialEvery = 10
-	// slowTPS and slowSamples: a seat whose median pace lately is under 150
-	// tokens a second, over at least 20 samples, is put behind the others for
-	// new conversations until it reads above again (demoted, not rested: it
-	// still answers its own conversations and still takes trials).
+	// slowTPS and slowSamples: a seat whose median pace lately is under the
+	// slower of 150 tokens a second and slowShare of the pool's own median,
+	// over at least 20 samples, is put behind the others for new conversations
+	// until it reads above again (demoted, not rested: it still answers its own
+	// conversations and still takes trials). Pool-relative so an hour when the
+	// whole pool reads 110 doesn't demote every seat and leave none ahead
+	// (local rule, 2026-12-11).
 	slowTPS     = 150.0
+	slowShare   = 0.6
 	slowSamples = 20
 	// speedRecentMost bounds recentOf's ring, so a full window can be read.
 	speedRecentMost = 64
@@ -178,8 +182,10 @@ func recentOf(c candidate, now time.Time) (ttft, tps float64, ok bool) {
 
 // slowSeat says c reads under slowTPS lately, over at least slowSamples
 // replies since it was last matching, and how fast it reads now: a seat put
-// behind the others for new conversations until its pace comes back.
-func slowSeat(c candidate, now time.Time) (bool, float64) {
+// behind the others for new conversations until its pace comes back. under
+// is the pace to beat: 0 for slowTPS, with slowShare of a pool's own median
+// set by demoteSlow so a slow hour doesn't demote every seat.
+func slowSeat(c candidate, now time.Time, under float64) (bool, float64) {
 	speeds.Lock()
 	r, had := speeds.m[c.restID()]
 	speeds.Unlock()
@@ -199,7 +205,24 @@ func slowSeat(c candidate, now time.Time) (bool, float64) {
 		return false, medianOf(tpss)
 	}
 	m := medianOf(tpss)
-	return m > 0 && m < slowTPS, m
+	if under <= 0 {
+		under = slowTPS
+	}
+	return m > 0 && m < under, m
+}
+
+// poolSlowPace is the pace demoteSlow demotes under: the slower of slowTPS and
+// slowShare of the median pace of the pool's measured seats. cs' n fastest are
+// passed in as their paces.
+func poolSlowPace(paces []float64) float64 {
+	if len(paces) < 3 {
+		return slowTPS
+	}
+	p := slowShare * medianOf(paces)
+	if p <= 0 || p > slowTPS {
+		return slowTPS
+	}
+	return p
 }
 
 // medianOf is xs' median; 0 for none.
